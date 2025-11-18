@@ -2,16 +2,26 @@
 1. 启动
 ~~~
     .\mongod --dbpath=F:\mongodb\data\db --logpath=F:\mongodb\log\mongodb.log --logappend
+
+
+    .\mongod --dbpath=/usr/local/mongodb/data/db --logpath=/usr/local/mongodb/log/mongodb.log --fock
 ~~~
 2. 连接
 ~~~
     mongo
 ~~~
 3. 添加用户
-~~~
+~~~js
 db.createUser({user: "myuser",pwd: "mypwd",roles: [ { role: "root", db: "admin" } ]})
 db.auth("myuser","mypwd")
-db.dropUser("myuser")
+db.createUser({
+  user: "uav_rw",
+  pwd: "uav_rw@Pass0rd",  // 替换为你的密码
+  roles: [
+    { role: "readWrite", db: "uav" }  // 为myDatabase数据库分配读写权限
+  ]
+});
+db.dropUser("uav_rw")
 ~~~
 
 # 常用命令

@@ -8,7 +8,14 @@
 
 ~~~sh
 
-keytool -genkeypair -alias license -keyalg RSA -keysize 1024 -validity 3650 -keystore license.keystore -storepass "haohaoshangban996" -keypass "shangbanzhenlei996" -dname "CN=localhost,OU=localhost,O=localhost,L=SH,ST=SH,C=CN"
+keytool -genkeypair -alias license -keyalg RSA -keysize 2048 -validity 3650 -keystore license.keystore -storepass "haohaoshangban996" -keypass "shangbanzhenlei996" -dname "CN=localhost,OU=localhost,O=localhost,L=SH,ST=SH,C=CN"
+
+
+
+keytool -genkey -alias privatekeys -keyalg DSA -keysize 1024 -validity 3650 -keystore privateKeys.store -storepass "haohaoshangban996" -dname "CN=localhost,OU=localhost,O=localhost,L=SH,ST=SH,C=CN"
+
+  keytool -genkey -alias privatekeys -keysize 1024 -keystore privateKeys.store -validity 3650
+
 
 ~~~
 
@@ -30,19 +37,27 @@ keytool -genkeypair -alias license -keyalg RSA -keysize 1024 -validity 3650 -key
 
 keytool -exportcert -alias license -keystore license.keystore -storepass "haohaoshangban996" -file certfile.cer
 
+keytool -export -alias privatekeys -file certfile.cer -keystore privateKeys.store  -storepass "haohaoshangban996"
+
+
 ~~~
 
 * export: 导出证书
 * alias: 私钥库别名
+
 * keystore: 私钥库文件名
 * storepass: 私钥库密码
 * file: 导出证书文件名
 
-3.  再把这个证书文件导入到公匙库
+1.  再把这个证书文件导入到公匙库
    
 ~~~sh
 
 keytool -import -alias publicCert -file certfile.cer -keystore publicCerts.keystore -storepass "haohaoshangban996" 
+
+keytool -import -alias publiccert -file certfile.cer -keystore publicCerts.store -storepass "haohaoshangban996" 
+
+keytool -import -alias publiccert -file certfile.cer -keystore publicCerts.store -storepass "haohaoshangban996" 
 
 ~~~
 
