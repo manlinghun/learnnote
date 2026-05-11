@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>搜索</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        /* Background particles effect */
+        .particles {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+
+        .particle {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(99, 102, 241, 0.15);
+            animation: float 15s infinite linear;
+        }
+
+        @keyframes float {
+            0% {
+                transform: translateY(0) translateX(0) rotate(0deg);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100vh) translateX(100px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+        
+        /* Bottom light dots animation */
+        .bottom-dots {
+            position: fixed;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            z-index: 20;
+        }
+        
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            box-shadow: 0 0 10px rgba(99, 102, 241, 0.7);
+            animation: pulse 2s infinite ease-in-out;
+        }
+        
+        .dot:nth-child(2n) {
+            background: linear-gradient(135deg, #8b5cf6, #ec4899);
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.7);
+        }
+        
+        .dot:nth-child(3n) {
+            background: linear-gradient(135deg, #6366f1, #3b82f6);
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.7);
+        }
+        
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(0.8);
+                opacity: 0.7;
+            }
+            50% {
+                transform: scale(1.2);
+                opacity: 1;
+            }
+        }
+        
+        @keyframes move {
+            0% {
+                transform: translateX(-100px);
+            }
+            100% {
+                transform: translateX(calc(100vw + 100px));
+            }
+        }
+
+        .container {
+            width: 100%;
+            max-width: 700px;
+            text-align: center;
+            z-index: 10;
+            position: relative;
+        }
+
+        .logo {
+            margin-bottom: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+        }
+
+        .logo-icon {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 20px rgba(99, 102, 241, 0.3);
+        }
+
+        .logo-icon svg {
+            width: 28px;
+            height: 28px;
+            fill: white;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            font-weight: 600;
+            margin-bottom: 10px;
+            background: linear-gradient(90deg, #8b5cf6, #6366f1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .subtitle {
+            font-size: 1.1rem;
+            color: #94a3b8;
+            margin-bottom: 50px;
+            font-weight: 300;
+        }
+
+        .time-display {
+            font-size: 6rem;
+            font-weight: 300;
+            margin-bottom: 50px;
+            letter-spacing: 2px;
+            font-family: 'Inter', monospace;
+            color: #f1f5f9;
+            /* Adding enhanced tech-style effects */
+            text-shadow: 
+                0 0 10px rgba(99, 102, 241, 0.7),
+                0 0 20px rgba(99, 102, 241, 0.5),
+                0 0 30px rgba(99, 102, 241, 0.3),
+                0 0 40px rgba(139, 92, 246, 0.2);
+            /* Removed animations */
+            transition: all 0.3s ease;
+        }
+        
+        /* Removed @keyframes enhanced-glow and @keyframes glitch-effect */
+        
+        .date-display {
+            font-size: 1.2rem;
+            margin-bottom: 40px;
+            color: #94a3b8;
+            font-weight: 300;
+        }
+
+        .search-container {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-radius: 16px;
+            padding: 30px;
+            box-shadow: 
+                0 8px 32px rgba(2, 8, 20, 0.4),
+                inset 0 0 2px rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            margin-bottom: 35px;
+            transition: all 0.3s ease;
+            /* Adding breathing light animation */
+            animation: breathe 3s ease-in-out infinite;
+        }
+
+        @keyframes breathe {
+            0%, 100% {
+                box-shadow: 
+                    0 8px 32px rgba(2, 8, 20, 0.4),
+                    inset 0 0 2px rgba(255, 255, 255, 0.1),
+                    0 0 10px rgba(99, 102, 241, 0.2);
+            }
+            50% {
+                box-shadow: 
+                    0 8px 32px rgba(2, 8, 20, 0.4),
+                    inset 0 0 2px rgba(255, 255, 255, 0.1),
+                    0 0 25px rgba(99, 102, 241, 0.5);
+            }
+        }
+
+        .search-container:focus-within {
+            box-shadow: 
+                0 12px 40px rgba(99, 102, 241, 0.4),
+                inset 0 0 2px rgba(255, 255, 255, 0.1);
+            transform: translateY(-3px);
+            /* Removing default focus animation, keeping breathing light effect */
+            animation: breathe 3s ease-in-out infinite;
+        }
+
+        .search-box {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 25px;
+        }
+
+        #search-input {
+            flex: 1;
+            padding: 16px 24px;
+            border: none;
+            border-radius: 12px;
+            background: rgba(15, 23, 42, 0.7);
+            color: #f1f5f9;
+            font-size: 1rem;
+            outline: none;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        #search-input::placeholder {
+            color: #94a3b8;
+        }
+
+        #search-input:focus {
+            border-color: #6366f1;
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+        }
+
+        #search-button {
+            padding: 16px 28px;
+            border: none;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            color: white;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
+        }
+
+        #search-button:hover {
+            background: linear-gradient(135deg, #5a5dd9 0%, #7a4ee3 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
+        }
+
+        .engine-selector {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .engine-option {
+            padding: 10px 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            font-size: 0.95rem;
+            background: rgba(15, 23, 42, 0.5);
+        }
+
+        .engine-option.active {
+            background: rgba(99, 102, 241, 0.2);
+            border-color: #6366f1;
+            color: #c7d2fe;
+            box-shadow: 0 0 15px rgba(99, 102, 241, 0.2);
+        }
+
+        .engine-option:hover:not(.active) {
+            background: rgba(30, 41, 59, 0.7);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .quick-links {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 15px;
+            margin-top: 40px;
+        }
+
+        .quick-link {
+            padding: 15px 10px;
+            border-radius: 12px;
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+            transition: all 0.25s ease;
+            color: #cbd5e1;
+            font-size: 0.9rem;
+        }
+
+        .quick-link:hover {
+            background: rgba(99, 102, 241, 0.15);
+            border-color: rgba(99, 102, 241, 0.3);
+            transform: translateY(-3px);
+        }
+
+        footer {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            max-width: 700px;
+            text-align: center;
+            color: #94a3b8;
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 768px) {
+            .time-display {
+                font-size: 4.5rem;
+                /* Adding same tech effects to mobile */
+                text-shadow: 
+                    0 0 8px rgba(99, 102, 241, 0.7),
+                    0 0 15px rgba(99, 102, 241, 0.5),
+                    0 0 20px rgba(99, 102, 241, 0.3);
+                animation: enhanced-glow 3s ease-in-out infinite alternate, glitch-effect 5s infinite;
+            }
+            
+            .search-container {
+                padding: 20px;
+            }
+            
+            h1 {
+                font-size: 1.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="particles" id="particles"></div>
+    
+    <div class="container">
+        <div class="time-display" id="time">--:--:--</div>
+        <div class="date-display" id="date">--月--日 星期--</div>
+        
+        <div class="search-container">
+            <div class="search-box">
+                <input type="text" id="search-input" placeholder="输入关键词开始搜索...">
+                <button id="search-button">搜索</button>
+            </div>
+            
+            <div class="engine-selector">
+                <div class="engine-option active" data-engine="baidu">百度</div>
+                <div class="engine-option" data-engine="google">Google</div>
+                <div class="engine-option" data-engine="bing">Bing</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Create floating particles
+        function createParticles() {
+            const particlesContainer = document.getElementById('particles');
+            const particleCount = 15;
+            
+            for (let i = 0; i < particleCount; i++) {
+                const particle = document.createElement('div');
+                particle.classList.add('particle');
+                
+                // Random size
+                const size = Math.random() * 20 + 5;
+                particle.style.width = `${size}px`;
+                particle.style.height = `${size}px`;
+                
+                // Random position
+                particle.style.left = `${Math.random() * 100}%`;
+                particle.style.top = `${Math.random() * 100}%`;
+                
+                // Random animation delay and duration
+                const delay = Math.random() * 15;
+                const duration = 15 + Math.random() * 10;
+                particle.style.animationDelay = `${delay}s`;
+                particle.style.animationDuration = `${duration}s`;
+                
+                particlesContainer.appendChild(particle);
+            }
+        }
+
+        // Update time function
+        function updateTime() {
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('zh-CN', { 
+                hour12: false,
+                hour: '2-digit',
+                minute: '2-digit', 
+                second: '2-digit'
+            });
+            document.getElementById('time').textContent = timeString;
+            
+            // Update date
+            const options = { 
+                year: 'numeric', 
+                month: 'long', 
+                day: 'numeric', 
+                weekday: 'long' 
+            };
+            const dateString = now.toLocaleDateString('zh-CN', options);
+            document.getElementById('date').textContent = dateString;
+        }
+
+        // Initialize and update time every second
+        createParticles();
+        updateTime();
+        setInterval(updateTime, 1000);
+
+        // Search engine selection functionality
+        const engineOptions = document.querySelectorAll('.engine-option');
+        let selectedEngine = 'baidu';
+
+        engineOptions.forEach(option => {
+            option.addEventListener('click', () => {
+                // Remove active class from all options
+                engineOptions.forEach(opt => opt.classList.remove('active'));
+                
+                // Add active class to clicked option
+                option.classList.add('active');
+                
+                // Update selected engine
+                selectedEngine = option.getAttribute('data-engine');
+            });
+        });
+
+        // Search functionality
+        const searchButton = document.getElementById('search-button');
+        const searchInput = document.getElementById('search-input');
+
+        searchButton.addEventListener('click', performSearch);
+        searchInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                performSearch();
+            }
+        });
+
+        function performSearch() {
+            const query = searchInput.value.trim();
+            if (!query) return;
+
+            let searchUrl = '';
+            switch(selectedEngine) {
+                case 'baidu':
+                    searchUrl = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`;
+                    break;
+                case 'google':
+                    searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+                    break;
+                case 'bing':
+                    searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
+                    break;
+            }
+
+            window.open(searchUrl, '_blank');
+        }
+    </script>
+</body>
+</html>

@@ -830,5 +830,12 @@ docker build -f dockerfile1 -t /joddon/centos .
 
 # Docker网络
 
+# Docker-Compose
 
+## docker-compose
 
+### 常用命令
+
+1. 启动：docker-compose up -d
+2. 停止：docker-compose stop
+3. 删除：docker-compose rm
