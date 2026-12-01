@@ -1,17 +1,17 @@
 # Homebrew 保姆级使用教程 - Java和前端程序员专用
 
-## 什么是 Homebrew？
+## 1. 什么是 Homebrew？
 
 Homebrew 是 macOS（和 Linux）上的包管理器，它简化了在 macOS 系统上安装、更新和管理软件的过程。对于开发人员来说，它是一个非常有用的工具，可以快速安装各种开发工具和环境。
 
-## 安装 Homebrew
+## 2. 安装 Homebrew
 
-### 系统要求
+### 2.1. 系统要求
 
 - macOS 10.13 或更高版本（推荐）
 - Xcode 命令行工具（安装过程中会自动提示安装）
 
-### 安装步骤
+### 2.2. 安装步骤
 
 1. 打开终端（Terminal）
 2. 运行以下命令安装 Homebrew：
@@ -29,9 +29,9 @@ brew --version
 
 如果显示版本号，说明安装成功。
 
-### 安装过程中可能遇到的问题
+### 2.3. 安装过程中可能遇到的问题
 
-#### 1. 网络问题
+#### 2.3.1. 网络问题
 
 由于网络环境，可能无法从 GitHub 直接下载安装脚本。可以尝试使用国内镜像：
 
@@ -39,11 +39,11 @@ brew --version
 /bin/bash -c "$(curl -fsSL https://gitee.com/cunkai/HomebrewCN/raw/master/Homebrew.sh)"
 ```
 
-#### 2. 权限问题
+#### 2.3.2. 权限问题
 
 如果遇到权限问题，确保你的用户账户有管理员权限。
 
-## Homebrew 基础命令
+## 3. Homebrew 基础命令
 
 | 命令 | 说明 |
 |------|------|
@@ -59,11 +59,11 @@ brew --version
 | `brew upgrade <formula>` | 升级指定的软件包 |
 | `brew info <formula>` | 显示软件包信息 |
 
-## Java 程序员必备工具
+## 4. Java 程序员必备工具
 
-### 1. 安装 Java 开发环境
+### 4.1. 安装 Java 开发环境
 
-#### 安装不同版本的 JDK
+#### 4.1.1. 安装不同版本的 JDK
 
 ```bash
 # 搜索可用的 Java 版本
@@ -78,7 +78,7 @@ brew install openjdk@17
 brew install openjdk@21
 ```
 
-#### 配置 Java 环境变量
+#### 4.1.2. 配置 Java 环境变量
 
 安装完成后，需要配置环境变量才能正常使用：
 
@@ -91,7 +91,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@11
 export PATH=$JAVA_HOME/bin:$PATH
 ```
 
-#### 管理多个 Java 版本
+#### 4.1.3. 管理多个 Java 版本
 
 使用 `jenv` 工具管理多个 Java 版本：
 
@@ -117,9 +117,9 @@ jenv global 11.0
 jenv local 17.0
 ```
 
-### 2. 构建工具
+### 4.2. 构建工具
 
-#### Maven
+#### 4.2.1. Maven
 
 ```bash
 # 安装 Maven
@@ -129,7 +129,7 @@ brew install maven
 mvn --version
 ```
 
-#### Gradle
+#### 4.2.2. Gradle
 
 ```bash
 # 安装 Gradle
@@ -139,9 +139,9 @@ brew install gradle
 gradle --version
 ```
 
-### 3. 应用服务器
+### 4.3. 应用服务器
 
-#### Tomcat
+#### 4.3.1. Tomcat
 
 ```bash
 # 安装 Tomcat
@@ -154,9 +154,9 @@ catalina run
 ls /opt/homebrew/opt/tomcat/libexec
 ```
 
-### 4. 数据库
+### 4.4. 数据库
 
-#### MySQL
+#### 4.4.1. MySQL
 
 ```bash
 # 安装 MySQL
@@ -172,7 +172,7 @@ mysql_secure_installation
 mysql -u root -p
 ```
 
-#### PostgreSQL
+#### 4.4.2. PostgreSQL
 
 ```bash
 # 安装 PostgreSQL
@@ -188,7 +188,7 @@ createdb
 psql postgres
 ```
 
-#### Redis
+#### 4.4.3. Redis
 
 ```bash
 # 安装 Redis
@@ -201,27 +201,27 @@ brew services start redis
 redis-cli
 ```
 
-### 5. 开发工具
+### 4.5. 开发工具
 
-#### IntelliJ IDEA CE（社区版）
+#### 4.5.1. IntelliJ IDEA CE（社区版）
 
 ```bash
 # 安装 IntelliJ IDEA CE
 brew install --cask intellij-idea-ce
 ```
 
-#### Visual Studio Code
+#### 4.5.2. Visual Studio Code
 
 ```bash
 # 安装 Visual Studio Code
 brew install --cask visual-studio-code
 ```
 
-## 前端程序员必备工具
+## 5. 前端程序员必备工具
 
-### 1. Node.js 和 npm
+### 5.1. Node.js 和 npm
 
-#### 安装 Node.js
+#### 5.1.1. 安装 Node.js
 
 ```bash
 # 安装最新的 Node.js
@@ -232,7 +232,7 @@ node --version
 npm --version
 ```
 
-#### 安装特定版本的 Node.js
+#### 5.1.2. 安装特定版本的 Node.js
 
 ```bash
 # 安装 n（Node.js 版本管理工具）
@@ -246,7 +246,7 @@ sudo n 18.12.0
 n
 ```
 
-#### 使用 nvm 管理 Node.js 版本
+#### 5.1.3. 使用 nvm 管理 Node.js 版本
 
 ```bash
 # 安装 nvm
@@ -268,9 +268,9 @@ nvm use 18
 nvm alias default 18
 ```
 
-### 2. 包管理器
+### 5.2. 包管理器
 
-#### Yarn
+#### 5.2.1. Yarn
 
 ```bash
 # 安装 Yarn
@@ -280,7 +280,7 @@ brew install yarn
 yarn --version
 ```
 
-#### pnpm
+#### 5.2.2. pnpm
 
 ```bash
 # 安装 pnpm
@@ -290,9 +290,9 @@ brew install pnpm
 pnpm --version
 ```
 
-### 3. 构建工具
+### 5.3. 构建工具
 
-#### Webpack
+#### 5.3.1. Webpack
 
 ```bash
 # 全局安装 Webpack
@@ -302,7 +302,7 @@ npm install -g webpack webpack-cli
 npm install webpack webpack-cli --save-dev
 ```
 
-#### Vite
+#### 5.3.2. Vite
 
 ```bash
 # 全局安装 Vite
@@ -312,16 +312,16 @@ npm install -g create-vite
 create-vite my-vue-app --template vue
 ```
 
-### 4. 框架和库
+### 5.4. 框架和库
 
-#### React
+#### 5.4.1. React
 
 ```bash
 # 创建 React 应用
 npx create-react-app my-app
 ```
 
-#### Vue CLI
+#### 5.4.2. Vue CLI
 
 ```bash
 # 安装 Vue CLI
@@ -331,7 +331,7 @@ npm install -g @vue/cli
 vue create my-project
 ```
 
-#### Angular CLI
+#### 5.4.3. Angular CLI
 
 ```bash
 # 安装 Angular CLI
@@ -341,9 +341,9 @@ npm install -g @angular/cli
 ng new my-app
 ```
 
-### 5. 开发工具
+### 5.5. 开发工具
 
-#### Git
+#### 5.5.1. Git
 
 ```bash
 # 安装 Git（通常已预装）
@@ -354,7 +354,7 @@ git config --global user.name "Your Name"
 git config --global user.email "youremail@example.com"
 ```
 
-#### Docker
+#### 5.5.2. Docker
 
 ```bash
 # 安装 Docker Desktop
@@ -363,7 +363,7 @@ brew install --cask docker
 # 启动 Docker Desktop（从 Applications 启动）
 ```
 
-#### HTTP 服务器
+#### 5.5.3. HTTP 服务器
 
 ```bash
 # 安装 http-server
@@ -373,9 +373,9 @@ npm install -g http-server
 http-server
 ```
 
-## 常用开发环境配置
+## 6. 常用开发环境配置
 
-### 1. Java 开发环境完整配置
+### 6.1. Java 开发环境完整配置
 
 ```bash
 # 安装 Java 多版本
@@ -394,7 +394,7 @@ brew install mysql postgresql redis
 brew install --cask intellij-idea-ce visual-studio-code
 ```
 
-### 2. 前端开发环境完整配置
+### 6.2. 前端开发环境完整配置
 
 ```bash
 # 安装 Node.js 和版本管理工具
@@ -410,11 +410,11 @@ brew install --cask visual-studio-code docker
 npm install -g create-react-app @vue/cli @angular/cli
 ```
 
-## Homebrew Cask - 图形界面应用管理
+## 7. Homebrew Cask - 图形界面应用管理
 
 Homebrew Cask 是 Homebrew 的扩展，用于安装图形界面应用。
 
-### 常用命令
+### 7.1. 常用命令
 
 ```bash
 # 搜索应用
@@ -430,7 +430,7 @@ brew uninstall --cask <app-name>
 brew list --cask
 ```
 
-### Java 程序员常用图形应用
+### 7.2. Java 程序员常用图形应用
 
 ```bash
 # 安装 JDK 管理工具
@@ -449,7 +449,7 @@ brew install --cask intellij-idea-ce visual-studio-code
 brew install --cask google-chrome firefox
 ```
 
-### 前端程序员常用图形应用
+### 7.3. 前端程序员常用图形应用
 
 ```bash
 # 安装代码编辑器
@@ -471,9 +471,9 @@ brew install --cask gitkraken
 brew install --cask robo-3t
 ```
 
-## 常见问题和解决方案
+## 8. 常见问题和解决方案
 
-### 1. Homebrew 更新问题
+### 8.1. Homebrew 更新问题
 
 ```bash
 # 更新 Homebrew
@@ -486,7 +486,7 @@ brew upgrade
 brew cleanup
 ```
 
-### 2. 路径问题
+### 8.2. 路径问题
 
 如果遇到命令找不到的问题，可能需要添加 Homebrew 的路径到环境变量：
 
@@ -495,7 +495,7 @@ brew cleanup
 export PATH="/opt/homebrew/bin:$PATH"
 ```
 
-### 3. 权限问题
+### 8.3. 权限问题
 
 如果遇到权限问题，可以修复 Homebrew 的权限：
 
@@ -504,7 +504,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 sudo chown -R $(whoami) /opt/homebrew/
 ```
 
-### 4. 网络问题
+### 8.4. 网络问题
 
 如果下载速度慢，可以配置国内镜像源：
 
@@ -513,7 +513,51 @@ sudo chown -R $(whoami) /opt/homebrew/
 export HOMEBREW_BOTTLE_DOMAIN=https://mirrors.ustc.edu.cn/homebrew-bottles
 ```
 
-## 总结
+#### 8.4.1. 清华源
+
+https://mirrors.tuna.tsinghua.edu.cn/help/homebrew/
+
+```bash
+cat << 'EOF' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+export HOMEBREW_BREW_GIT_REMOTE="https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/brew.git"
+export HOMEBREW_CORE_GIT_REMOTE="https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/homebrew-core.git"
+export HOMEBREW_API_DOMAIN="https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api"
+export HOMEBREW_BOTTLE_DOMAIN="https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles"
+EOF
+```
+
+#### 8.4.2. 中科大源
+
+https://mirrors.ustc.edu.cn/help/brew.git.html
+
+```bash
+cat << 'EOF' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+export HOMEBREW_BREW_GIT_REMOTE="https://mirrors.ustc.edu.cn/brew.git"
+export HOMEBREW_CORE_GIT_REMOTE="https://mirrors.ustc.edu.cn/homebrew-core.git"
+export HOMEBREW_API_DOMAIN="https://mirrors.ustc.edu.cn/homebrew-bottles/api"
+export HOMEBREW_BOTTLE_DOMAIN="https://mirrors.ustc.edu.cn/homebrew-bottles"
+EOF
+```
+
+#### 8.4.3. 阿里源
+
+https://developer.aliyun.com/mirror/homebrew/
+
+```bash
+cat << 'EOF' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+export HOMEBREW_BREW_GIT_REMOTE="https://mirrors.aliyun.com/homebrew/brew.git"
+export HOMEBREW_CORE_GIT_REMOTE="https://mirrors.aliyun.com/homebrew/homebrew-core.git"
+export HOMEBREW_API_DOMAIN="https://mirrors.aliyun.com/homebrew-bottles/api"
+export HOMEBREW_BOTTLE_DOMAIN="https://mirrors.aliyun.com/homebrew/homebrew-bottles"
+EOF
+
+```
+
+
+## 9. 总结
 
 Homebrew 是 macOS 上非常强大的包管理工具，对于 Java 和前端开发者来说，可以极大地简化开发环境的搭建和管理。通过本文档，你应该能够：
 
