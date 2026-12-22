@@ -1,15 +1,370 @@
 # ClaudeCode
 
-## 1. Claude Code 常用命令详解
+## 1. Claude Code settings.json 配置教程：完整字段参考与实践
+
+### 1.1. settings.json 的定位与作用域
+
+Claude Code 的配置由三类文件分工承担：`settings.json` 承载技术性配置（权限、环境变量、模型、hooks），`CLAUDE.md` 承载给模型的持久化指令，`.mcp.json` 承载 MCP 服务器接入。需要**无条件拦截**某个动作时，用 settings.json 的权限规则或 hook；只是“建议模型这样做”时，写在 CLAUDE.md 里。
+
+settings.json 按作用域存放在四个位置，优先级从高到低为：**Managed**（组织部署）> **命令行**（`--settings`）> **Local**（`.claude/settings.local.json`，gitignored）> **Project**（`.claude/settings.json`，提交 git）> **User**（`~/.claude/settings.json`）。标量键由最高优先级胜出；数组键（如 `permissions.allow`、`allowedHttpHookUrls`）**跨作用域拼接并去重**，不覆盖；`permissions.deny` 则具有一票否决权，任何作用域的 allow/ask 都无法推翻匹配的 deny。
+
+`~/.claude.json` 是另一个文件，存放 OAuth 会话、MCP 服务器配置、逐项目信任状态等。**不要把 `~/.claude.json` 的键写进 `settings.json`**，否则会触发 schema 校验错误。
+
+### 1.2. 完整字段索引（按主题分类）
+
+下表覆盖 `settings.json` 当前读取的全部顶层键与嵌套键。**作用域**列中 `Any` 表示四个 settings 文件均可使用，`Managed` 表示仅组织部署生效，`User/Mgd` 表示用户级或 managed 生效，`Global` 表示该键实际存放在 `~/.claude.json` 而非 settings.json 中。
+
+#### 1.2.1. 核心与模型
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `$schema` | string | Any | JSON Schema URL，启用编辑器内联校验与自动补全 |
+| `model` | string | Any | 默认模型，接受 `sonnet`/`opus`/`haiku`/`opusplan` 或完整 ID；`ANTHROPIC_MODEL` 环境变量优先 |
+| `availableModels` | string[] | Any | 限制用户可通过 `/model`、`--model` 选择的模型范围；不影响 Default 选项，除非同时启用 `enforceAvailableModels`[reference:7] |
+| `enforceAvailableModels` | boolean | Any | 使 `/model` 的 Default 选项也受 `availableModels` 白名单约束 |
+| `deniedModels` | string[] | Managed | 封禁指定模型，即使 `availableModels` 放行 |
+| `modelOverrides` | object | Any | 将模型 ID 映射到提供商侧 ID（如 Bedrock ARN） |
+| `modelPicker` | object | User/Mgd | 自定义 `/model` 选择器列出的模型、顺序与标签 |
+| `modelSettings` | object | Any | 为每个模型保存 effort level 或 auto-compact 窗口，或对单个模型设置 effort 上限 |
+| `advisorModel` | string | Any | Claude 调用 advisor 工具时由哪个模型回答 |
+| `effortLevel` | string | Any | 为没有独立保存 effort 的模型设置默认 effort level |
+| `maxEffortLevel` | string | Any | 对全部模型或按模型设置 effort 上限，跨所有提供商生效 |
+| `fastMode` | boolean | Any | 在支持 fast mode 的会话中开启 |
+| `fastModePerSessionOptIn` | boolean | Any | 要求每个会话手动开启 fast mode，不跨会话持久化[reference:8] |
+| `alwaysThinkingEnabled` | boolean | Any | 设为 `false` 关闭扩展思考；`true` 不改变行为（思考默认开启）[reference:9] |
+| `promptCacheTtl` | string | Any | 主对话的 prompt cache 生命周期 |
+| `language` | string | Any | Claude 响应语言，同时影响语音听写语言[reference:10] |
+| `outputStyle` | string | Any | 通过 output style 改变 Claude 的角色、语气与输出格式 |
+
+#### 1.2.2. 权限
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `permissions.allow` | string[] | Any | 免确认放行的工具规则，跨作用域合并[reference:11] |
+| `permissions.ask` | string[] | Any | 需要用户确认的工具规则 |
+| `permissions.deny` | string[] | Any | 硬阻断的工具规则，优先级最高，不可被 allow/ask 推翻[reference:12] |
+| `permissions.additionalDirectories` | string[] | Any | 项目根之外追加可访问的工作目录[reference:13] |
+| `permissions.defaultMode` | string | Any | 新会话默认权限模式：`default`/`acceptEdits`/`plan`/`auto`/`dontAsk`/`bypassPermissions`；`auto` 和 `bypassPermissions` 仅从用户级或 managed 生效[reference:14] |
+| `permissions.disableBypassPermissionsMode` | string | Any | 设为 `"disable"` 禁止进入 bypassPermissions 模式与 `--dangerously-skip-permissions`[reference:15] |
+| `permissions.blockReadsOutsideWorkingDirectories` | boolean | Any | 任何权限模式下，文件工具拒绝读取工作目录之外的路径 |
+| `permissions.blockWritesOutsideWorkingDirectories` | boolean | Any | 任何权限模式下，Write/Edit/NotebookEdit 拒绝工作目录之外的路径 |
+| `permissions.denyInsteadOfPrompting` | boolean | User/Mgd | 将本会等待确认的工具调用直接拒绝，适合无人值守会话 |
+| `allowManagedPermissionRulesOnly` | boolean | Managed | 仅加载 managed 权限规则，忽略用户与项目的 allow/ask/deny |
+| `disableAutoMode` | boolean | Any | 从权限模式循环中移除 auto mode |
+| `autoMode` | object | User/Mgd | 自定义 auto mode 分类器，含 `environment`、`allow`、`soft_deny`、`hard_deny` 四组自然语言规则；不读取共享项目设置[reference:16] |
+| `autoMode.classifyAllShell` | boolean | User/Mgd | 即使窄 allow 规则匹配，也让所有 shell 命令经过 auto mode 分类器 |
+
+#### 1.2.3. Hooks 与自动化
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `hooks` | object | Any | 在生命周期事件上运行自定义命令，结构为“事件 → matcher → 命令数组” |
+| `disableAllHooks` | boolean | Any | 一次性关闭所有 hooks、自定义状态行和 `@` 文件建议命令[reference:17] |
+| `allowManagedHooksOnly` | boolean | Managed | 仅加载 managed hooks 与 SDK hooks，阻断用户/项目/插件 hooks[reference:18] |
+| `allowedHttpHookUrls` | string[] | Any | HTTP hooks 可访问的 URL 白名单，支持 `*` 通配；定义后不匹配的 URL 被静默阻断；空数组阻断全部 HTTP hooks[reference:19] |
+| `httpHookAllowedEnvVars` | string[] | Any | HTTP hooks 可写入 header 的环境变量名白名单 |
+| `disableWorkflows` | boolean | Any | 为所有人关闭动态 workflows |
+| `enableWorkflows` | boolean | Any | 按个人 plan 默认值开启或关闭动态 workflows |
+
+#### 1.2.4. MCP 服务器
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `enableAllProjectMcpServers` | boolean | Any | 自动批准项目 `.mcp.json` 中的所有服务器，跳过逐服务器确认[reference:20] |
+| `enabledMcpjsonServers` | string[] | Any | 批准 `.mcp.json` 中指定的服务器名称白名单 |
+| `disabledMcpjsonServers` | string[] | Any | 拒绝 `.mcp.json` 中指定的服务器名称黑名单 |
+| `allowedMcpServers` | object[] | Any | 限制用户可添加的 MCP 服务器 |
+| `deniedMcpServers` | object[] | Any | 按 URL、命令或名称封禁特定 MCP 服务器 |
+| `allowAllClaudeAiMcps` | boolean | Managed | 在部署 `managed-mcp.json` 时同时加载 claude.ai 连接器 |
+| `allowClaudeInChromeWithManagedMcp` | boolean | Managed | 在 managed MCP 部署下允许内置 Claude in Chrome 服务器运行 |
+| `disableClaudeAiConnectors` | boolean | Any | 关闭 claude.ai 连接器，Claude Code 不再拉取 |
+| `disableDirectMcpSkills` | boolean | Managed | 关闭来自非连接器 MCP 服务器的 Skill |
+| `managedMcpServers` | object[] | Managed | 向所有用户提供远程 MCP 服务器 |
+| `allowManagedMcpServersOnly` | boolean | Managed | 使 managed MCP 白名单成为唯一生效的白名单 |
+| `desktopMcpServersListScope` | string | Managed | 决定 managed MCP 列表对桌面端添加的服务器是否生效 |
+
+#### 1.2.5. 会话、记忆与上下文
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `cleanupPeriodDays` | number | Any | 不活跃会话保留天数，默认 30；设为 `0` 删除全部 transcript 并**完全禁用会话持久化**[reference:21] |
+| `autoMemoryEnabled` | boolean | Any | 开关跨会话自动记忆，默认 `true`[reference:22] |
+| `autoMemoryDirectory` | string | User/Local/Managed | 自定义自动记忆目录；**项目级不接受**，防止共享仓库重定向记忆写入[reference:23] |
+| `autoCompactEnabled` | boolean | Any | 开关自动压缩 |
+| `autoCompactWindow` | number 或 `"auto"` | Any | 上下文填充到多少 token 时触发压缩；`"auto"` 让该模型自适应 |
+| `precomputeCompactionEnabled` | boolean | Any | 关闭后台预计算压缩摘要 |
+| `idleCompaction` | boolean | Any | 关闭对“已离开的长会话”的空闲压缩 |
+| `plansDirectory` | string | Any | `/plan` 输出存放目录，默认 `~/.claude/plans`，路径相对于项目根[reference:24] |
+| `fileCheckpointingEnabled` | boolean | Any | 开关 `/rewind` 依赖的文件快照 |
+| `bashOutputMaxChars` | number | Any | 成功命令的输出内联给 Claude 时的字符上限 |
+| `claudeMdExcludes` | string[] | Any | 记忆加载时跳过指定 CLAUDE.md 文件 |
+| `claudeMdInject` | boolean | Managed | 从 managed 设置注入组织级 CLAUDE.md 指令 |
+| `env` | object | Any | 为每个会话及其子进程注入环境变量[reference:25] |
+
+#### 1.2.6. 界面与终端
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `editorMode` | string | Any | 输入提示符使用 vim 键绑定 |
+| `defaultShell` | string | Any | 输入框 `!` 命令使用的 shell：`bash` 或 `powershell`；`powershell` 需要 `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`[reference:26] |
+| `autoScrollEnabled` | boolean | Any | 全屏渲染中自动跟随新输出到底部 |
+| `autoConnectIde` | boolean | Global | 从外部终端自动连接运行中的 VS Code / JetBrains IDE |
+| `autoInstallIdeExtension` | boolean | Global | 允许 `/ide` 从外部终端安装 IDE 扩展 |
+| `diffTool` | string | Global | 提议的文件变更在 VS Code、JetBrains diff 查看器还是终端中打开 |
+| `copyFullResponse` | boolean | Global | `/copy` 直接复制完整响应，不显示选择器 |
+| `copyOnSelect` | boolean | Global | 关闭全屏渲染和 agent 视图中鼠标选中即自动复制 |
+| `emojiCompletionEnabled` | boolean | Any | 关闭 `:shortcode:` emoji 建议与替换 |
+| `maxProseWidth` | number | Any | 宽终端中 Claude 响应正文的宽度上限 |
+| `prefersReducedMotion` | boolean | Any | 减少或关闭 spinner、闪烁等动画 |
+| `promptSuggestionEnabled` | boolean | Any | 隐藏输入框中的灰色 prompt 建议 |
+| `footerLinksRegexes` | object[] | User/Mgd | 将输出中的 issue/PR ID 变为输入框下方的可点击链接 |
+| `leftArrowOpensAgents` | boolean | Global | 关闭 `←` 快捷键（将当前会话后台化并打开 agent 视图） |
+| `companyAnnouncements` | string[] | Any | 启动时随机轮播的公告文本[reference:27] |
+| `askUserQuestionTimeout` | number | User/Mgd | 未回答的问题在空闲超时后自动继续 |
+| `defaultToAgentsView` | boolean | Global | 无参数运行 `claude` 时打开 agent 视图而非新对话 |
+| `dialogExpiry` | number | User/Mgd | Remote Control 或 SDK 宿主转发对话框的等待超时 |
+| `fileSuggestion` | string | Any | 用自定义命令提供 `@` 文件自动补全 |
+| `voiceEnabled` | boolean | User | 开启 push-to-talk 语音听写，由 `/voice` 自动写入[reference:28] |
+| `keybindingFlavor` | string | Any | **已废弃**，无效果 |
+| `permissionExplainerEnabled` | boolean | Global | **已移除**（v2.1.257 起） |
+
+#### 1.2.7. 远程、桌面与通知
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `disableRemoteControl` | boolean | Any | 在所有可启动位置关闭 Remote Control |
+| `remoteControlAtStartup` | boolean | Any | 会话启动时自动连接 Remote Control |
+| `agentPushNotifEnabled` | boolean | Any | 允许 Claude 在自行决定时向手机发送 push 通知 |
+| `inputNeededNotifEnabled` | boolean | Any | Claude 等待用户输入时发送 push 通知 |
+| `preferredNotifChannel` | string | Any | 任务完成时使用终端铃还是桌面通知 |
+| `awaySummaryEnabled` | boolean | Any | 关闭回到终端时显示的会话摘要 |
+| `disableAgentView` | boolean | Any | 关闭后台 agent 与 agent 视图 |
+| `disableDeepLinkRegistration` | boolean | Any | 阻止注册 `claude-cli://` 处理器 |
+| `disableDesktopLocalSessions` | boolean | Managed | 关闭在设备本地运行的 Desktop Code 会话 |
+| `disableRemotePreviewScripts` | boolean | Managed | 关闭桌面端 SSH/WSL 会话中 HTML 预览里的脚本 |
+| `crossSessionInbound` | string | Any | 其他会话消息的投递策略：投递、仅提示不投递、或拒绝 |
+| `isolatePeerMachines` | boolean | Any | Claude 向另一台机器上的会话发消息前先询问 |
+| `remote.defaultEnvironmentId` | string | Any | `claude --cloud` 的默认云环境；自托管 `ccpool_` ID 仅从用户级和 managed 读取 |
+
+#### 1.2.8. 认证与提供商
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `apiKeyHelper` | string | Any | 用自定义命令生成 API 凭据 |
+| `awsAuthRefresh` | string | Any | 用自定义命令刷新 `.aws` 中过期的 Bedrock 凭据 |
+| `awsCredentialExport` | string | Any | 用自定义命令以 JSON 形式提供 Bedrock 凭据 |
+| `gcpAuthRefresh` | string | Any | 用自定义命令刷新 Google Cloud 凭据 |
+| `customHeadersHelper` | string | User/Mgd | 为网关生成轮换的 HTTP headers |
+| `otelHeadersHelper` | string | Any | 为 OpenTelemetry 生成轮换 headers |
+| `forceLoginMethod` | string | Any | 限制登录方式：claude.ai、Claude Console 或云网关 |
+| `forceLoginOrgUUID` | string | Any | 将 claude.ai 登录固定到指定组织；仅 managed 设置强制执行 |
+| `forceLoginGatewayUrl` | string | User/Mgd | 登录界面连接的网关 URL |
+| `enforceAnthropicSignIn` | boolean | Managed | 要求 claude.ai 登录或 Enterprise Admin Console 登录 |
+| `allowedProviders` | string[] | Managed | 限制机器可使用的 API 提供商 |
+| `allowedAdminConsoleOrgUUIDs` | string[] | Managed | 接受哪些 Enterprise Admin Console 组织的设置 |
+| `inferenceIdpOidc` | boolean | Managed | 让开发者用公司账号登录 LLM 网关 |
+| `gatewayInternalNetworks` | string[] | Managed | 允许 `/login` 访问组织内部使用的公有 IPv4 空间中的云网关 |
+| `allowNestedModelAccessUnderForceLogin` | boolean | Managed | 在限制登录的自托管 runner 上允许 `--nested-model-access` |
+
+#### 1.2.9. Git、归因与隐私
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `attribution.commit` | string | Any | 修改或隐藏 Claude Code 加到 commit 上的 trailer |
+| `attribution.pr` | string | Any | 修改或隐藏 PR 描述中的归因行 |
+| `attribution.sessionUrl` | boolean | Any | 省略云会话与 Remote Control commit 中的 claude.ai 会话链接 |
+| `includeCoAuthoredBy` | boolean | Any | **已废弃**，使用 `attribution` 替代 |
+| `includeGitInstructions` | boolean | Any | 设为 `false` 移除系统提示中的内置 commit/PR 指令与 git status 快照；`CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` 环境变量优先[reference:29] |
+| `attributionProjectName` | string | Any | 用量归属上报的 claude.ai Project |
+| `attributionProjectPolicy` | string | Managed | 组织级用量上报默认 Project |
+| `feedbackSurveyRate` | number | Any | 调整会话质量调查的出现频率 |
+| `feedbackDrafts` | boolean | User/Mgd | **已移除**（2026-12-07） |
+| `prUrlTemplate` | string | Any | 将 PR 链接指向内部代码审查工具而非 github.com |
+
+#### 1.2.10. 更新与版本
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `autoUpdatesChannel` | string | Any | 发布通道：`latest` 或 `stable`；`stable` 通常滞后约一周并跳过有重大回归的版本[reference:30] |
+| `minimumVersion` | string | Any | 阻止自动更新安装低于该版本的版本 |
+| `forceRemoteSettingsRefresh` | boolean | Managed | 启动时阻断直到服务器管理的设置刚被拉取 |
+
+#### 1.2.11. 插件与 Skill
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `enabledPlugins` | object | Any | 按作用域开启或关闭单个插件 |
+| `extraKnownMarketplaces` | object | Any | 为仓库或组织注册 plugin marketplace |
+| `pluginConfigs` | object | User/Mgd | 存储插件 `userConfig` 对话框中的非敏感答案，按插件 ID 键控；敏感选项存入系统 Keychain 或 `~/.claude/.credentials.json` |
+| `pluginSuggestionMarketplaces` | string[] | Managed | 决定哪些 marketplace 可以在 `/plugin` 中推荐安装 |
+| `pluginTrustMessage` | string | Managed | 向插件信任警告追加自定义文本 |
+| `blockedMarketplaces` | string[] | Managed | 为组织屏蔽 plugin marketplace 来源 |
+| `allowedChannelPlugins` | string[] | Managed | 替换可推送消息的 channel 插件默认白名单 |
+| `disableCommandPluginSources` | boolean | Managed | 屏蔽通过执行 marketplace 声明命令来安装的插件 |
+| `disableBundledSkills` | boolean | Any | 关闭 Claude Code 内置的 Skill 与 workflows |
+| `disableSkillShellExecution` | boolean | Any | 阻止 Skill 和自定义命令运行内联 shell |
+| `appendPlugins` | string[] | User/Mgd | 在用户安装的每个 mod 之后运行组织 mod |
+| `prependPlugins` | string[] | User/Mgd | 在用户安装的每个 mod 之前运行组织 mod |
+
+#### 1.2.12. 沙箱
+
+沙箱配置位于 `sandbox` 对象下，在 macOS、Linux 和 WSL2 上运行。以下为沙箱子字段：
+
+| 字段 | 类型 | 作用与说明 |
+| :--- | :--- | :--- |
+| `sandbox.enabled` | boolean | 启用沙箱隔离 |
+| `sandbox.excludedCommands` | string[] | 排除在沙箱外执行的命令，这些命令以完整用户权限运行 |
+| `sandbox.filesystem.allowWrite` | string[] | 沙箱内仍允许写入的路径 |
+| `sandbox.filesystem.denyRead` | string[] | 沙箱内禁止读取的路径 |
+| `sandbox.network.allowUnixSockets` | string[] | 沙箱内可访问的 Unix 套接字路径 |
+| `sandbox.network` 域名列表 | string[] | `WebFetch(domain:...)` 的 allow/deny 规则也会合并到网络域名列表 |
+
+`permissions` 中的 `Edit` allow/deny 规则会加入 `sandbox.filesystem.allowWrite`/`denyWrite`，`Read` deny 规则加入 `denyRead`。
+
+#### 1.2.13. 工具与桌面端
+
+| 字段 | 类型 | 作用域 | 作用与说明 |
+| :--- | :--- | :--- | :--- |
+| `disableMobileSimulatorTools` | boolean | Managed | 屏蔽桌面端 iOS Simulator 面板中的 Claude 工具 |
+| `allowMobileSimulatorToolsOutsideSandbox` | boolean | Managed | 在 managed 设置要求沙箱时，仍允许使用 iOS Simulator 面板 |
+| `browserExternalPageTools` | boolean | Managed | 让 Claude 的工具远离桌面端 Browser 面板的外部页面 |
+| `disableBrowserExternalNavigation` | boolean | Managed | 将桌面端 Browser 面板限制在 localhost |
+| `bashEditDiffEnabled` | boolean | User/Mgd | 在所有权限模式下记录 Bash 命令执行期间变更的文件 |
+| `disableWindowsBashCommandSplit` | boolean | Managed | Windows 上阻止将长 Bash 命令拆分为多个参数 |
+| `disableSideloadFlags` | boolean | Managed | 拒绝用于侧载插件、子代理和 MCP 服务器的 CLI 标志 |
+| `strictPluginOnlyCustomization` | boolean | Any | 仅允许通过插件进行自定义 |
+| `channelsEnabled` | boolean | Managed | 为组织启用 channels |
+| `agent` | string | Any | 以命名子代理启动每个会话，应用其系统提示、工具限制与模型；值需匹配 `.claude/agents/` 中定义[reference:34] |
+| `agentPushNotifEnabled` | boolean | Any | 允许 Claude 自行决定发送手机 push 通知 |
+
+#### 1.2.14. Managed / 企业专用
+
+| 字段 | 类型 | 作用与说明 |
+| :--- | :--- | :--- |
+| `policyHelper` | object | 启动时运行可执行文件计算 managed 设置；子字段 `path`、`refreshIntervalMs`、`timeoutMs` |
+| `managedSourcesBehavior` | string | 组合所有 managed 来源而非仅使用最高优先级来源 |
+| `parentSettingsBehavior` | string | 部署 managed 设置时应用或丢弃 SDK/IDE 宿主传入的限制 |
+| `enableAllProjectMcpServers` 之外的 MCP 管控 | — | 见 2.4 节 managed 作用域字段 |
+| `allowManagedPermissionRulesOnly` | boolean | 见 2.2 节 |
+| `allowManagedHooksOnly` | boolean | 见 2.3 节 |
+| `allowManagedMcpServersOnly` | boolean | 见 2.4 节 |
+
+#### 1.2.15. 全局配置（实际位于 `~/.claude.json`，不在 settings.json 中）
+
+以下键由 `~/.claude.json` 承载，**不应写入 settings.json**：
+
+| 字段 | 作用 |
+| :--- | :--- |
+| `autoConnectIde` | 自动连接运行中的 IDE |
+| `autoInstallIdeExtension` | 允许安装 IDE 扩展 |
+| `claudeInChromeDefaultEnabled` | 会话启动时开启 Chrome 集成 |
+| `copyFullResponse` | `/copy` 直接复制完整响应 |
+| `copyOnSelect` | 鼠标选中即复制 |
+| `defaultToAgentsView` | 无参数启动时打开 agent 视图 |
+| `diffTool` | 选择 diff 查看器 |
+| `externalEditorContext` | Ctrl+G 编辑时把上次响应作为注释 |
+| `leftArrowOpensAgents` | `←` 快捷键行为 |
+| `prStatusFooterEnabled` | 输入框下方的 PR 审查状态徽章 |
+
+### 1.3. 权限规则的语法速查
+
+规则格式为 `Tool` 或 `Tool(specifier)`，评估顺序为 **deny → ask → allow**，第一个匹配的规则胜出，规则特异性不改变顺序[reference:36]。
+
+| 工具 | 模式 | 示例 |
+| :--- | :--- | :--- |
+| `Bash` | 命令模式，支持通配符 | `Bash(npm run *)`、`Bash(git *)` |
+| `Read` | 文件路径模式 | `Read(.env)`、`Read(./secrets/**)` |
+| `Edit` | 文件路径模式 | `Edit(src/**)`、`Edit(*.ts)` |
+| `Write` | 文件路径模式 | `Write(*.md)` |
+| `WebFetch` | `domain:主机名` | `WebFetch(domain:example.com)` |
+| `WebSearch` | 无 specifier | `WebSearch` |
+| `Task` | 子代理名 | `Task(Explore)` |
+| `Agent` | 子代理名 | `Agent(researcher)` |
+| `MCP` | `mcp__server__tool` 或 `MCP(server:tool)` | `mcp__memory__*` |
+
+路径前缀中，`//` 表示文件系统根绝对路径，`~/` 相对家目录，`/` 相对项目根，`./` 或不写前缀表示当前目录。Bash 通配符中，`*` 匹配任意位置，`Bash(ls *)`（`*` 前有空格）匹配 `ls -la` 但**不匹配** `lsof`；`Bash(*)` 等价于 `Bash`。旧式 `:*` 后缀已废弃[reference:37]。
+
+### 1.4. 完整示例：团队项目的 `.claude/settings.json`
+
+```json
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "model": "sonnet",
+  "language": "chinese",
+  "permissions": {
+    "allow": [
+      "Bash(npm run lint)",
+      "Bash(npm run test *)",
+      "Read(~/.zshrc)"
+    ],
+    "ask": [
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Bash(curl *)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)"
+    ],
+    "additionalDirectories": ["../shared-libs/"]
+  },
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1"
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path') && npx prettier --write --ignore-unknown \"$f\""
+          }
+        ]
+      }
+    ]
+  },
+  "cleanupPeriodDays": 20,
+  "autoUpdatesChannel": "stable"
+}
+```
+
+`$schema` 行启用编辑器校验与补全。权限部分用 `deny` 锁住敏感路径，用 `ask` 把 `git push` 留给人工确认，用 `allow` 放行高频的 lint 与 test 命令。hooks 在每次文件编辑后自动格式化。个人如需在某个仓库临时覆盖，在 `.claude/settings.local.json` 中写入同名键即可，本地级优先级高于项目级。
+
+### 1.5. 故障排查
+
+**配置改了却不生效**：先确认改的是哪个作用域的文件。标量键由最高优先级胜出，项目级可能被本地级覆盖，也可能被 managed 设置否决。运行 `/status` 查看当前生效的 managed 来源。
+
+**“改了 model 还是用旧模型”**：检查 shell 中是否导出了 `ANTHROPIC_MODEL`。环境变量优先于文件中的 `model` 键，且不遵循 settings 堆叠。
+
+**deny 规则没有拦住**：确认路径前缀写法。`Read(./secrets/**)` 匹配当前目录下的 `secrets` 及其嵌套内容；如果实际路径在项目根之外或经过符号链接，匹配行为会不同。
+
+**hooks 不触发**：运行 `/hooks` 确认已注册，检查 `matcher` 的大小写，确认命令路径在目标环境中可执行。
+
+**数组键“没合并”**：`permissions.allow`、`allowedHttpHookUrls` 等确实跨作用域合并，但 `fallbackModel` 和 `modelPicker` 是有序链/有序列表，从定义该键的最高优先级文件取完整值，不合并。
+
+### 1.6. 最佳实践
+
+**把 `settings.json` 当作代码管理。** 项目级配置提交 git、走 review；个人覆盖放 `.claude/settings.local.json` 并确保在 `.gitignore` 中；敏感凭据不进任何提交文件。
+
+**敏感路径一律写 `deny`，不依赖 `allow` 的“没放行”。** allow 列表是“自动批准”清单，不是封闭清单；未列出的工具仍可能通过交互确认获批。真正要禁止的，写进 deny。
+
+**`defaultMode` 的 `auto` / `bypassPermissions` 不要指望在项目级生效。** 如需团队统一默认模式，放在用户级或 managed 设置。
+
+**先加 `$schema`，再写配置。** 编辑器内联校验能在保存前捕获拼写与类型错误。
+
+**排查配置问题时，按“作用域 → 环境变量 → 数组合并例外”的顺序检查。** 大多数“不生效”不是 JSON 写错了，而是被更高优先级的作用域、shell 环境变量或 managed 策略覆盖了。
+
+## 2. Claude Code 常用命令详解
 
 Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/` 触发）、**CLI 命令**（终端启动时使用）、**键盘快捷键**（会话中直接按键）。以下按使用频率和功能分类整理。
 
 
-### 1.1. 一、斜杠命令（会话内使用）
+### 2.1. 一、斜杠命令（会话内使用）
 
 输入 `/` 即可弹出命令菜单，边输入边筛选。
 
-#### 1.1.1. 项目初始化与记忆
+#### 2.1.1. 项目初始化与记忆
 
 | 命令 | 作用 | 关键说明 |
 |---|---|---|
@@ -18,7 +373,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/add-dir <path>` | 将额外目录纳入当前会话的文件访问范围 | 支持 `Tab` 补全路径；网络路径通常不支持 |
 
 
-#### 1.1.2. 上下文管理（高频）
+#### 2.1.2. 上下文管理（高频）
 
 | 命令 | 作用 | 使用场景 |
 |---|---|---|
@@ -29,7 +384,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 `/compact` 与 `/clear` 的选择逻辑：仍在同一任务上、只是上下文过重 → `/compact`；任务已经完成、要换方向 → `/clear`。
 
 
-#### 1.1.3. 会话控制与恢复
+#### 2.1.3. 会话控制与恢复
 
 | 命令 | 作用 | 说明 |
 |---|---|---|
@@ -41,7 +396,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/exit` | 退出会话 | 别名 `/quit`；有后台任务时会询问是否一并关闭 |
 
 
-#### 1.1.4. 模型、成本与诊断
+#### 2.1.4. 模型、成本与诊断
 
 | 命令 | 作用 | 要点 |
 |---|---|---|
@@ -53,7 +408,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/help` | 显示当前版本所有可用命令 | 版本迭代后，`/help` 始终是权威来源 |
 
 
-#### 1.1.5. 代码审查与变更查看
+#### 2.1.5. 代码审查与变更查看
 
 | 命令 | 作用 | 说明 |
 |---|---|---|
@@ -63,7 +418,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/review` | `/code-review` 的别名 | 旧习惯可用 |
 
 
-#### 1.1.6. 配置、权限与扩展
+#### 2.1.6. 配置、权限与扩展
 
 | 命令 | 作用 | 说明 |
 |---|---|---|
@@ -74,7 +429,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/plan` | 直接进入 Plan Mode（只读规划） | 大型改动前先让 Claude 出方案，不实际修改文件 |
 
 
-#### 1.1.7. 实用小工具
+#### 2.1.7. 实用小工具
 
 | 命令 | 作用 |
 |---|---|
@@ -83,7 +438,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 | `/tasks` | 列出当前会话的后台工作，包括已完成的 subagents |
 
 
-### 1.2. 二、CLI 命令（终端中使用）
+### 2.2. 二、CLI 命令（终端中使用）
 
 | 命令 | 作用 | 示例 |
 |---|---|---|
@@ -100,7 +455,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 以上 CLI 命令的完整参数和更多子命令（如 `agents`、`daemon` 等）可参见官方 CLI 参考。
 
 
-### 1.3. 三、键盘快捷键
+### 2.3. 三、键盘快捷键
 
 | 快捷键 | 作用 |
 |---|---|
@@ -117,7 +472,7 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 快捷键可能因终端和 IDE 不同而略有变化，会话内按 `?` 获取当前环境的准确清单。
 
 
-### 1.4. 补充：命令使用规则
+### 2.4. 补充：命令使用规则
 
 - 斜杠命令**仅在消息开头**被识别，命令名后的文本作为参数。
 - 可以在一条消息开头串联多个 skill，最多 **6 个**，如 `/skill-a /skill-b do XYZ`。
@@ -126,9 +481,9 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 
 
 
-## 2. CLaude.md
+## 3. CLaude.md
 
-### 2.1. CLAUDE.md 的定位与核心作用
+### 3.1. CLAUDE.md 的定位与核心作用
 
 `CLAUDE.md` 是 Claude Code 的项目级“长期记忆”文件。Claude Code 每次会话都从零开始，不会自动记住上一次对话的细节；而 `CLAUDE.md` 会在会话启动时被自动读取，作为上下文注入。它本质上是一份**写给 AI 的项目说明书**：告诉 Claude 这个项目是什么、如何组织、遵循什么规范、哪些操作有风险、完成任务时应遵循什么流程。
 
@@ -145,27 +500,27 @@ Claude Code 的命令体系分为三类：**斜杠命令**（会话内输入 `/`
 
 Anthropic 官方给出的触发清单很务实：Claude 第二次犯同样错误、Code Review 抓到 Claude 本应知道的代码库知识、你上一次和这一次会话输入了同样的纠正、一个新队友需要同样上下文才能上手。这四条本质都是“**重复解释的消除**”——CLAUDE.md 的价值在于把重复解释前置为一次性契约。
 
-#### 2.1.1. 提供持久项目上下文
+#### 3.1.1. 提供持久项目上下文
 
 技术栈、目录结构、架构决策、构建与测试命令等信息只需写一次，后续会话自动生效，避免反复解释。Claude 可以从第一句话开始就处于“了解项目”的状态。
 
-#### 2.1.2. 统一团队规范
+#### 3.1.2. 统一团队规范
 
 将 `CLAUDE.md` 提交到代码仓库后，团队所有成员使用 Claude Code 时都会遵循相同的编码约定、测试要求和协作流程。新人上手时也能获得一致的上下文。
 
-#### 2.1.3. 引导标准工作流
+#### 3.1.3. 引导标准工作流
 
 可以规定 Claude 处理任务时的标准流程，例如“先调研、再计划、后编码”，减少未经理解就直接改代码的情况。
 
-#### 2.1.4. 固化“踩坑经验”
+#### 3.1.4. 固化“踩坑经验”
 
 把非直觉的注意事项写入文件，例如某个模块不能直接改、某类文件由代码生成、某个测试需要先启动本地依赖等，能显著降低 Claude 犯低级错误的概率。
 
-#### 2.1.5. 与自动记忆互补
+#### 3.1.5. 与自动记忆互补
 
 Claude Code 也能从你的更正和偏好中学习，但 `CLAUDE.md` 由你显式编写，更适合传递**稳定、明确、需要团队共享**的指令。需要注意：`CLAUDE.md` 是上下文引导，不是强制拦截；必须严格执行的规则应结合 Hooks 等机制实现硬性约束。
 
-### 2.2. CLAUDE.md 的加载层级与优先级
+### 3.2. CLAUDE.md 的加载层级与优先级
 
 Claude Code 支持多层级 `CLAUDE.md`，会按照从广泛到具体的顺序加载，共同构成完整上下文。
 
@@ -180,15 +535,15 @@ Claude Code 支持多层级 `CLAUDE.md`，会按照从广泛到具体的顺序�
 对于大型项目，推荐采用**分层策略**：根目录的 `CLAUDE.md` 只写全局性、跨模块的通用规则；各子目录的 `CLAUDE.md` 专注该模块特有的信息。这样可以实现上下文的精准加载，避免无关信息干扰。关键行为是**沿目录树递归收集**：当 Claude 在 `backend/` 下工作时，`backend/CLAUDE.md` 与根目录 `CLAUDE.md` 会同时加载并拼接。如果两者存在**矛盾**，Claude 倾向于听取离当前工作目录更近的那一份；如果只是**不同而非矛盾**，则合并生效。对 Java 多模块项目而言，这意味着可以在根目录锁定全局约束，在 `order-service/CLAUDE.md` 中补充该服务的特定事务语义或消息队列约定，而不必把所有细节塞进一个巨型根文件。
 
 
-### 2.3. 编写 CLAUDE.md 的核心原则
+### 3.3. 编写 CLAUDE.md 的核心原则
 
 `CLAUDE.md` 不是配置文件，Claude 将其视为**上下文（context）而非强制配置（enforced configuration）**。这意味着它对行为有引导作用，但没有硬性拦截能力；真正要“封死”一条路径，需要用 PreToolUse Hook。理解这一点，是写出可靠`CLAUDE.md` 的前提。
 
-#### 2.3.1. 控制篇幅，保持精简
+#### 3.3.1. 控制篇幅，保持精简
 
 Claude 在一次会话中能可靠遵循的指令数量有限。建议单个 `CLAUDE.md` 控制在 **200 行以内**，理想情况下在 **80 行左右**。篇幅越长，关键规则越容易被稀释。与其写一份大而全的文档，不如把规则拆到子目录或 `.claude/rules/` 中按需加载。原因不是硬性限制，而是注意力衰减：文件开头规则获得接近完整的注意力权重，越靠后的规则权重越低，在数百行的文件中尾部规则可能只剩约 30% 的有效影响力。一篇 482 行的 CLAUDE.md，真正被稳定执行的可能只是前几十行；真正需要的“AI 猜不到的约定”反而被信息噪声淹没。
 
-#### 2.3.2. 只写 Claude “猜不到”的信息
+#### 3.3.2. 只写 Claude “猜不到”的信息
 
 `CLAUDE.md` 应聚焦于**无法从代码本身直接推断**的内容，例如：
 
@@ -200,25 +555,25 @@ Claude 在一次会话中能可靠遵循的指令数量有限。建议单个 `CL
 
 显而易见的代码逻辑、通用编程常识不需要写入。
 
-#### 2.3.3. 使用具体、可验证的正面指令
+#### 3.3.3. 使用具体、可验证的正面指令
 
 模糊指令效果很差。应把“正确格式化代码”替换为“使用 2 空格缩进”“提交前运行 `pnpm test`”这样具体、可验证的规则。同时多用“请执行 X”的正面表述，少用“不要做 Y”的否定指令，因为正面指令更容易被准确遵循。
 
-#### 2.3.4. 区分长期规则与临时任务
+#### 3.3.4. 区分长期规则与临时任务
 
 `CLAUDE.md` 是存放**稳定、长期项目约定**的地方，例如命名规范、测试框架、代码风格、架构边界。一次性的任务目标应写在会话提示词中，不要混入长期记忆。否则 `CLAUDE.md` 会不断膨胀，逐渐失去指导价值。
 
-#### 2.3.5. 把 CLAUDE.md 当作“活的文档”维护
+#### 3.3.5. 把 CLAUDE.md 当作“活的文档”维护
 
 当你发现 Claude 第二次犯同样的错误，或者你在不同会话中重复输入相同的更正时，就应该把这些经验补充进去。你也可以直接要求 Claude “记住”某条规则，让它将规则追加到合适的 `CLAUDE.md` 文件中。定期清理过时规则同样重要。
 
-### 2.4. 代码开发中的使用技巧
+### 3.4. 代码开发中的使用技巧
 
-#### 2.4.1. 技巧一：用 `/init` 生成初稿，再人工精炼
+#### 3.4.1. 技巧一：用 `/init` 生成初稿，再人工精炼
 
 在项目根目录运行 `/init`，Claude 会分析代码库并生成一份初始 `CLAUDE.md`。这份初稿通常包含项目概览、技术栈、常用命令等基础信息。建议把它当作起点，删除冗余内容，补充 Claude 无法自动推断的架构决策和团队约定。
 
-#### 2.4.2. 技巧二：把构建、测试、检查命令写清楚
+#### 3.4.2. 技巧二：把构建、测试、检查命令写清楚
 
 这是 `CLAUDE.md` 中收益最高的内容之一。明确写出：
 
@@ -234,7 +589,7 @@ Claude 在一次会话中能可靠遵循的指令数量有限。建议单个 `CL
 
 这样 Claude 在修改代码后能主动运行正确的验证命令，而不是猜测或跳过验证。
 
-#### 2.4.3. 技巧三：用 `@` 导入复用已有文档
+#### 3.4.3. 技巧三：用 `@` 导入复用已有文档
 
 如果项目已有 `AGENTS.md`、`CONTRIBUTING.md` 或其他 AI 工具使用的说明文件，可以在 `CLAUDE.md` 中通过 `@` 导入：
 
@@ -245,7 +600,7 @@ Claude 在一次会话中能可靠遵循的指令数量有限。建议单个 `CL
 
 这样可以实现一份内容多处复用，避免维护多份重复文档。
 
-#### 2.4.4. 技巧四：用 `.claude/rules/` 做模块化规则管理
+#### 3.4.4. 技巧四：用 `.claude/rules/` 做模块化规则管理
 
 当规则较多时，可以创建 `.claude/rules/` 目录，按主题拆分为多个文件，例如：
 
@@ -271,7 +626,7 @@ API 开发规则：
 
 这样可以显著减少无关上下文干扰。
 
-#### 2.4.5. 技巧五：在 CLAUDE.md 中定义标准工作流
+#### 3.4.5. 技巧五：在 CLAUDE.md 中定义标准工作流
 
 为防止 Claude 在未充分理解的情况下直接修改代码，可以设定标准流程。例如：
 
@@ -285,7 +640,7 @@ API 开发规则：
 
 这类流程性指令对减少返工非常有效。
 
-#### 2.4.6. 技巧六：记录自定义工具与 MCP 服务器的用法
+#### 3.4.6. 技巧六：记录自定义工具与 MCP 服务器的用法
 
 如果团队使用特定部署脚本，或接入了 MCP 服务器（如 GitHub、Jira、Slack、数据库），可以在 `CLAUDE.md` 中说明用途、调用方式和限制。例如：
 
@@ -297,7 +652,7 @@ API 开发规则：
 
 这能帮助 Claude 正确使用外部能力，避免误操作。
 
-#### 2.4.7. 技巧七：区分“建议”与“强制”
+#### 3.4.7. 技巧七：区分“建议”与“强制”
 
 `CLAUDE.md` 适合表达“建议”和“上下文引导”，但不应被当作强制安全边界。如果某些操作必须被禁止，例如“禁止修改 `migrations/` 目录”“禁止执行 `git push --force`”，应使用 **PreToolUse Hooks** 做硬性拦截。推荐的做法是：
 
@@ -306,7 +661,7 @@ API 开发规则：
 
 二者结合才能构建可靠的防线。
 
-#### 2.4.8. 技巧八：让 Claude 审查并优化 CLAUDE.md
+#### 3.4.8. 技巧八：让 Claude 审查并优化 CLAUDE.md
 
 可以定期要求 Claude 审查 `CLAUDE.md` 本身，例如：
 
@@ -314,11 +669,11 @@ API 开发规则：
 
 利用 AI 来优化给 AI 的指令，是一种高效的迭代方式。
 
-#### 2.4.9. 技巧九：为 Monorepo 设计分层规则
+#### 3.4.9. 技巧九：为 Monorepo 设计分层规则
 
 在 Monorepo 中，根级 `CLAUDE.md` 写全局约定，例如包管理器、提交规范、CI 要求；各子包目录下的 `CLAUDE.md` 写该包特有的技术栈、测试方式和边界规则。这样 Claude 在处理某个包时，只会加载与该包相关的规则，减少上下文浪费。
 
-#### 2.4.10. 技巧十：把“已知坑”写进去
+#### 3.4.10. 技巧十：把“已知坑”写进去
 
 项目中的非直觉问题最适合写入 `CLAUDE.md`，例如：
 
@@ -329,11 +684,11 @@ API 开发规则：
 
 这些信息能显著降低 Claude 犯低级错误的概率。
 
-### 2.5. Java 后端的分层编写策略
+### 3.5. Java 后端的分层编写策略
 
 Java/Spring 生态的约定密度高，AI 容易“合理但错误”地套用通用模式。CLAUDE.md 的编写应当围绕**打破通用默认、注入项目特有的架构约束**来展开。
 
-#### 2.5.1. 根目录 CLAUDE.md：只放“全局性、跨模块”的契约
+#### 3.5.1. 根目录 CLAUDE.md：只放“全局性、跨模块”的契约
 
 一份面向 Java 后端服务的根 CLAUDE.md，可参考如下结构（以 Spring Boot 3 + Gradle 为例）：
 
@@ -370,7 +725,7 @@ Java 21 + Spring Boot 3.3 + Gradle. PostgreSQL + Spring Data JPA.
 
 核心原则是：**每一条都必须“具体到可验证”**。官方文档明确对比过——“使用 2 空格缩进”优于“正确格式化代码”，“提交前运行 `./gradlew test`”优于“测试你的改动”。Java 架构师尤其容易写出“遵循 SOLID”“保持高内聚低耦合”这类正确但不可执行的话；Claude 无法据此做出稳定行为选择，这些内容不应占用契约预算。
 
-#### 2.5.2. `.claude/rules/`：路径作用域，解决“根文件膨胀”
+#### 3.5.2. `.claude/rules/`：路径作用域，解决“根文件膨胀”
 
 当项目是多模块 Maven/Gradle 工程时，把所有模块规则塞进根 CLAUDE.md 必然导致文件膨胀和注意力稀释。`.claude/rules/` 提供了**路径作用域（path-scoped）** 机制：规则文件通过 YAML frontmatter 中的 `paths`/`globs` 字段绑定到特定文件模式，**只在 Claude 读取匹配文件时才加载**，从而把根上下文的常驻开销降到最低。
 
@@ -395,13 +750,13 @@ globs: "src/main/java/**/controller/**/*.java"
 
 官方文档同时指出，**导入（`@path/to/import`）不减少上下文成本**，因为被导入文件与导入它的 CLAUDE.md 一起加载；真正减少常驻开销的是路径作用域规则。因此，大规模 Java 项目的合理形态是：**根 CLAUDE.md 保持精简（共享契约 + 索引），按层/按模块拆分到 `.claude/rules/`**。
 
-#### 2.5.3. 强制层：CLAUDE.md 管“引导”，Hooks 管“封死”
+#### 3.5.3. 强制层：CLAUDE.md 管“引导”，Hooks 管“封死”
 
 这是资深后端架构师需要与团队对齐的关键分工。CLAUDE.md 提供的是**概率性引导**——Claude 会尽量遵守，但不保证 100% 执行。对于绝对不能逾越的边界（禁止修改生产配置、禁止提交密钥、禁止跳过 ArchUnit 规则），应当使用 **Hooks** 在工具调用层面做确定性拦截。例如 PreToolUse Hook 可以在 Claude 尝试写入 `application-prod.properties` 之前直接拒绝操作，即使 CLAUDE.md 中已经写了相关规则。
 
 一个实用分层判断：**“希望 Claude 自觉做到”的进 CLAUDE.md；“无论 Claude 怎么决定都必须拦住”的进 Hook**。
 
-#### 2.5.4. 团队协作：把契约当成代码资产来治理
+#### 3.5.4. 团队协作：把契约当成代码资产来治理
 
 项目级 CLAUDE.md 随 Git 提交，团队共享同一份。从架构治理角度，建议建立三条纪律：
 
@@ -413,15 +768,15 @@ globs: "src/main/java/**/controller/**/*.java"
 
 个人偏好不要混入项目契约：`CLAUDE.local.md` 自动被 `.gitignore` 忽略，适合放本地沙箱地址、个人回复风格等只对自己生效的内容。
 
-### 2.6. 总结
+### 3.6. 总结
 
 `CLAUDE.md` 是释放 Claude Code 能力的基础设施。它的价值不在于篇幅，而在于**精准**：用最简洁的语言传递 Claude 无法从代码中自行领悟的关键信息。推荐从 `/init` 生成初稿开始，围绕“常用命令、架构边界、编码规范、工作流、已知坑”持续迭代；在大型项目中善用子目录 `CLAUDE.md` 和 `.claude/rules/` 的按路径加载机制；对必须强制的规则，再配合 Hooks 形成“引导 + 强制”的双层保障。这样，Claude Code 才能成为一个真正理解项目、遵循规范、减少返工的高效开发伙伴。
 
 
-## 3. SKILL
+## 4. SKILL 
 
 
-### 3.1. 什么是 SKILL
+### 4.1. 什么是 SKILL
 
 SKILL 是 Claude Code 的模块化能力扩展机制。一个 Skill 本质上是一个包含 `SKILL.md` 文件的文件夹，Claude 在任务需要时自动加载，或由你通过 `/skill-name` 显式调用。Skill 可以封装重复性指令、多步骤工作流、领域知识，乃至可执行脚本。
 
@@ -429,7 +784,7 @@ Skill 与 CLAUDE.md 的关键区别在于**加载时机**：CLAUDE.md 的内容�
 
 Skill 适合的场景很明确：当你反复把同一套检查清单、操作步骤或规范粘贴进对话时，就应该把它固化成一个 Skill。
 
-### 3.2. SKILL 的目录结构与存储位置
+### 4.2. SKILL 的目录结构与存储位置
 
 一个典型的 Skill 目录如下：
 
@@ -453,11 +808,11 @@ Skill 的存放位置决定了它的生效范围：
 
 同名 Skill 的优先级为：企业级 > 个人级 > 项目级；插件 Skill 使用 `plugin-name:skill-name` 命名空间，不会与其他层级冲突。`.claude/commands/` 下的旧文件仍然有效，自定义命令已合并到 Skill 体系中。
 
-### 3.3. SKILL.md 的结构：YAML Frontmatter + Markdown Body
+### 4.3. SKILL.md 的结构：YAML Frontmatter + Markdown Body
 
 每个 `SKILL.md` 由两部分组成：顶部的 YAML frontmatter（`---` 包裹），和其后的 Markdown 正文。
 
-#### 3.3.1. Frontmatter 必填字段与可选字段总表
+#### 4.3.1. Frontmatter 必填字段与可选字段总表
 
 **必填字段**只有两个：
 
@@ -498,11 +853,11 @@ description: 审查代码变更的质量、安全性和测试覆盖。当用户�
 | `compatibility` | string | 环境兼容性说明（标准字段，Claude Code 不解析） | Agent Skills 标准 |
 | `metadata` | object | 自由键值对，供外部工具读取 | Agent Skills 标准 |
 
-#### 3.3.2. 可选字段详解与实战 Demo
+#### 4.3.2. 可选字段详解与实战 Demo
 
 下面按**实际使用场景**分组解释这些字段，最后用一个完整的 Skill 把主要字段串起来。
 
-##### 3.3.2.1. 一、触发与调用控制
+##### 4.3.2.1. 一、触发与调用控制
 
 这类字段决定**谁可以调用 Skill、在什么条件下调用**。
 
@@ -516,7 +871,7 @@ description: 审查代码变更的质量、安全性和测试覆盖。当用户�
 
 `argument-hint` 和 `arguments` 配合使用，服务于**带参数的 Skill**。`argument-hint` 是纯展示字段，在 `/` 自动补全时提示用户应传什么参数，如 `"[issue-number]"`；`arguments` 则声明命名参数，使正文中的 `$issue`、`$pr_number` 等变量可以被替换。
 
-##### 3.3.2.2. 二、工具权限控制
+##### 4.3.2.2. 二、工具权限控制
 
 `allowed-tools` 让 Claude 在该 Skill 的**当前 turn 内免权限提示**使用指定工具。它**不限制**工具的可用性——未列出的工具仍然可用，只是走正常的权限流程；它只是把常用工具“预授权”，减少交互摩擦。支持空格分隔字符串或 YAML 列表，也支持带过滤的通配写法，如 `Bash(git *)`。
 
@@ -524,7 +879,7 @@ description: 审查代码变更的质量、安全性和测试覆盖。当用户�
 
 需要注意：声明 `allowed-tools` 或 `hooks` 的 Skill 在**首次使用前会触发用户审批**，运行时将其视为权限提升请求。
 
-##### 3.3.2.3. 三、执行环境与模型控制
+##### 4.3.2.3. 三、执行环境与模型控制
 
 `model` 覆盖执行该 Skill 时使用的模型。可接受别名（`haiku`、`sonnet`、`opus`）、完整模型 ID，或 `inherit`（默认，沿用主对话模型）。适合把轻量级查找类 Skill 固定到 `haiku`，把深度分析类 Skill 固定到 `sonnet` 或 `opus`，从而在不影响主对话的前提下控制成本与能力。
 
@@ -534,13 +889,13 @@ description: 审查代码变更的质量、安全性和测试覆盖。当用户�
 
 `shell` 决定内联 `` !`command` `` 动态注入命令使用哪种 shell，默认 `bash`，Windows 环境可设为 `powershell`。
 
-##### 3.3.2.4. 四、生命周期与标准字段
+##### 4.3.2.4. 四、生命周期与标准字段
 
 `hooks` 允许为 Skill 定义**作用域限于该 Skill 生命周期**的 hooks，格式与 `.claude/settings.json` 中的 hooks 一致，支持 `command`、`http`、`prompt`、`agent` 四种类型，退出时自动清理。典型用法是在每次 `Bash` 调用前执行安全检查脚本。
 
 `license`、`compatibility`、`metadata` 是 Agent Skills 标准字段。Claude Code **接受但不主动解析**它们；它们的主要用途是跨平台分发或供外部工具链读取。例如 `metadata` 可以用来存 `version`、`owner` 等自定义信息，Claude Code 不会对其内容做任何动作，但你的 CI 或内部工具可以从 `SKILL.md` 中读取。
 
-##### 3.3.2.5. 实战 Demo：一个带自动激活限制、工具预授权、子代理隔离和参数处理的审查 Skill
+##### 4.3.2.5. 实战 Demo：一个带自动激活限制、工具预授权、子代理隔离和参数处理的审查 Skill
 
 下面这个 `review-pr` Skill 同时使用了 `argument-hint`、`arguments`、`allowed-tools`、`context: fork`、`agent`、`model`、`effort` 和 `paths`，覆盖了日常最常用的一批可选字段：
 
@@ -586,13 +941,13 @@ paths: "src/**/*.ts"
 
 **一个使用注意**：`context: fork` 配合纯参考型正文时可能产生空输出——子代理需要的是**可执行的任务**，而不是“读一读这些资料”。上面的 demo 之所以适合 `fork`，正是因为正文写成了明确的审查步骤，子代理有可执行的动作。
 
-#### 3.3.3. Markdown Body
+#### 4.3.3. Markdown Body
 
 正文是 Claude 在 Skill 被触发后遵循的指令。核心原则是**简洁**：官方建议正文控制在 **500 行以内**，超过时把细节拆分到 `references/` 等支持文件中。
 
 正文只写“能把 Claude 拉出默认行为”的信息。如果 Claude 在没有任何指令时本来就会做某件事，就不必在 Skill 里重复。
 
-### 3.4. 渐进式披露：为什么装很多 Skill 也不爆 Token
+### 4.4. 渐进式披露：为什么装很多 Skill 也不爆 Token
 
 Skill 的核心设计是**渐进式披露（Progressive Disclosure）**，内容分三层按需加载：
 
@@ -604,17 +959,17 @@ Skill 的核心设计是**渐进式披露（Progressive Disclosure）**，内容
 
 这意味着你可以安装几十个 Skill，平时只付出每个约 100 tokens 的元数据成本。只有当任务真正命中某个 Skill 的 `description` 时，它的正文才会进入上下文。脚本更是特殊：Claude 执行脚本时，脚本代码本身**不进入上下文**，只有输出结果消耗 Token。
 
-### 3.5. 创建你的第一个 Skill：5 分钟上手
+### 4.5. 创建你的第一个 Skill：5 分钟上手
 
 下面创建一个 `summarize-changes` Skill，用于总结未提交的 git 变更并标记风险。
 
-#### 3.5.1. 第 1 步：创建目录
+#### 4.5.1. 第 1 步：创建目录
 
 ```bash
 mkdir -p ~/.claude/skills/summarize-changes
 ```
 
-#### 3.5.2. 第 2 步：编写 SKILL.md
+#### 4.5.2. 第 2 步：编写 SKILL.md
 
 ```markdown
 ---
@@ -634,14 +989,14 @@ description: 总结未提交的 git 变更并标记风险。当用户询问“�
 
 这里的 `` !`git diff HEAD` `` 是**动态上下文注入**：Claude Code 在将 Skill 正文交给 Claude 之前，会先执行该命令并用输出替换这一行，使指令到达时已经携带了真实的 diff。
 
-#### 3.5.3. 第 3 步：测试
+#### 4.5.3. 第 3 步：测试
 
 在任意 git 项目中做一个小修改，然后启动 Claude Code，用两种方式测试：
 
 - **自动触发**：问“我改了什么？”，Claude 应根据 `description` 匹配并加载 Skill；
 - **手动调用**：输入 `/summarize-changes`。
 
-### 3.6. 调用控制：让 Claude 自动用，还是只允许你手动用
+### 4.6. 调用控制：让 Claude 自动用，还是只允许你手动用
 
 默认情况下，Skill 既可被 Claude 自动触发，也可被用户通过 `/name` 调用。你可以通过 frontmatter 精确控制（字段的完整语义与更多触发控制字段见 3.2 节）：
 
@@ -668,9 +1023,9 @@ description: 本代码库的 API 设计规范。编写或修改 API 端点时使
 
 Claude 会在相关任务中自行加载，不需要你记住命令名。若希望这类 Skill 完全不出现在 `/` 菜单中，可配合 `user-invocable: false`。
 
-### 3.7. 进阶：子代理执行与动态上下文
+### 4.7. 进阶：子代理执行与动态上下文
 
-#### 3.7.1. 在隔离子代理中运行 Skill
+#### 4.7.1. 在隔离子代理中运行 Skill
 
 对于耗时长、输出量大，或会污染主对话上下文的任务，可以在 frontmatter 中加入：
 
@@ -687,21 +1042,21 @@ agent: code-reviewer
 
 如果希望子代理在启动时就预加载特定 Skill 的内容（而非等到运行时再发现），可以在子代理定义的 `skills` 字段中列出 Skill 名称，完整内容会在子代理启动时注入。
 
-#### 3.7.2. 动态上下文注入
+#### 4.7.2. 动态上下文注入
 
 `` !`command` `` 语法在正文中执行 shell 命令并内联输出。适合把实时数据（git diff、文件列表、环境信息）拉入 Skill，使指令基于真实状态而非 Claude 的猜测。
 
-### 3.8. 调试与故障排查
+### 4.8. 调试与故障排查
 
 Skill 配置后“不生效”通常不是 Skill 本身的问题，而是加载或触发环节出了偏差。按以下顺序排查。
 
-#### 3.8.1. 先确认 Skill 是否被加载
+#### 4.8.1. 先确认 Skill 是否被加载
 
 - 在 Claude Code 中输入 `/skills`，查看 Skill 是否出现在列表中，以及它是否带有“user-only”标记（意味着 `disable-model-invocation: true`）。
 - 使用 `/context` 查看哪些 Skill 的元数据实际进入了上下文。
 - 运行 `/doctor` 做安装与配置检查，或使用 `/skill-doctor` 查看 Skill 的使用情况与上下文成本。
 
-#### 3.8.2. 常见问题速查
+#### 4.8.2. 常见问题速查
 
 | 现象 | 最可能的原因 | 处理 |
 | :--- | :--- | :--- |
@@ -710,11 +1065,11 @@ Skill 配置后“不生效”通常不是 Skill 本身的问题，而是加载�
 | 修改后行为没变化 | 会话已加载旧正文 | 新建会话，或使用 `/reload-skills`（v2.1.152+）重新扫描 |
 | 子代理中 Skill 不生效 | 子代理不继承主会话的 Skill 上下文 | 在子代理的 `skills` 字段中显式预加载，或通过 Skill 工具动态调用 |
 
-#### 3.8.3. 用 transcript 定位
+#### 4.8.3. 用 transcript 定位
 
 当自动触发失败时，检查 transcript（AI 的执行日志）——如果 Skill 根本没有出现在加载记录中，说明问题在 `description` 匹配，而不是 Skill 正文写得不好。
 
-### 3.9. 最佳实践
+### 4.9. 最佳实践
 
 **从“重复”出发，不从“可能性”出发。** 只有当某套指令你已经反复粘贴过多次，或者 CLAUDE.md 中的某段内容已经膨胀成“流程”而非“事实”时，才值得抽取为 Skill。
 
@@ -729,9 +1084,9 @@ Skill 配置后“不生效”通常不是 Skill 本身的问题，而是加载�
 **修改 Skill 后先刷新再验证。** Skill 支持热重载，但已加载的正文不会自动更新。修改后重新调用 Skill 并核对它实际读到的指令，必要时开新会话排除旧正文的影响。
 
 
-## 4. Claude Code SubAgent：把探索过程隔离到独立工作区
+## 5. Claude Code SubAgent：把探索过程隔离到独立工作区
 
-### 4.1. 什么是 SubAgent
+### 5.1. 什么是 SubAgent
 
 SubAgent（子代理）是 Claude Code 中**拥有独立上下文窗口的专门化 AI 助手**。主对话通过 Agent 工具把一项任务委托给它，它在自己的窗口里完成工作，**只把最终摘要返回主对话**，中间的搜索、读文件、跑命令过程不进入主上下文。
 
@@ -746,7 +1101,7 @@ SubAgent 的四个核心价值：
 
 Claude 依靠每个子代理的 `description` 决定何时委托。所有子代理的 `description` 会**常驻主上下文**——合并超过约 15,000 tokens 时 Claude Code 会发出警告。因此 `description` 要短，细节放到只在子代理执行时才加载的系统提示词中。
 
-### 4.2. 存放位置与作用域
+### 5.2. 存放位置与作用域
 
 子代理以 Markdown 文件定义，按作用域放在不同目录：
 
@@ -758,7 +1113,7 @@ Claude 依靠每个子代理的 `description` 决定何时委托。所有子代�
 
 项目级子代理的发现方式是**从当前工作目录向上扫描**，沿途每个 `.claude/agents/` 都会被发现。同名时用户级与项目级的优先级需以实际版本为准；插件子代理使用命名空间隔离，且 `permissionMode`、`hooks` 等字段在插件子代理中会被忽略。
 
-### 4.3. 文件格式与 Frontmatter 字段
+### 5.3. 文件格式与 Frontmatter 字段
 
 一个子代理文件由 YAML frontmatter 和 Markdown 正文（系统提示词）组成。**只有 `name` 和 `description` 是必填字段**，其余全部可选。
 
@@ -778,7 +1133,7 @@ Claude Code **会忽略无法识别的字段且不报错**，所以字段名拼�
 
 模型选择存在一条优先级链：`CLAUDE_CODE_SUBAGENT_MODEL` 环境变量（最高）> 定义中的 `model` 字段 > 继承主对话模型。把纯研究型子代理设为 `model: haiku`，需要与主会话同等能力的子代理保持省略或 `inherit`，是最常见的成本控制手法[reference:12]。
 
-### 4.4. 内置 SubAgent
+### 5.4. 内置 SubAgent
 
 Claude Code 自带三个内置子代理，Claude 在适当时自动使用，无需手动指定：
 
@@ -792,7 +1147,7 @@ Explore 和 Plan **启动时不加载 CLAUDE.md 与 git status 快照**，以保
 
 内置名称可以被覆盖：定义一个名为 `Explore` 的用户级或项目级子代理，它会取代内置版本并保留自己的 `model` 字段——这正是把探索固定到 `haiku` 的常见做法。
 
-### 4.5. 创建第一个自定义 SubAgent
+### 5.5. 创建第一个自定义 SubAgent
 
 下面创建一个只读的代码审查子代理，用于在不污染主对话的前提下检查变更。
 
@@ -835,7 +1190,7 @@ maxTurns: 20
 
 随后用自然语言委托测试，例如“用 code-reviewer 审查刚才的改动”。如果它没有出现，先检查文件路径与文件名是否匹配、文件是否为合法 Markdown、`name` 是否与调用名一致。
 
-### 4.6. Fresh SubAgent 与 Fork：两种上下文继承策略
+### 5.6. Fresh SubAgent 与 Fork：两种上下文继承策略
 
 这是使用 SubAgent 时最关键的一个选择。
 
@@ -862,7 +1217,7 @@ Fork 出现在提示符下方的面板中后台运行，完成后结果作为消
 
 **选择建议**：查找代码模式、搜索影响面、阅读一批文件，用 fresh SubAgent；安全审查、性能审查、测试覆盖率检查，用 fresh SubAgent 配明确任务描述；已有很长项目背景且子任务必须继承这些约束时，按需用 fork；父窗口已经很乱时，先清理主任务再考虑拆分，而不是用 fork 继承噪音。
 
-### 4.7. 并行研究与嵌套边界
+### 5.7. 并行研究与嵌套边界
 
 **并行**是 SubAgent 的天然能力：对相互独立的调查生成多个子代理同时工作，每个独立探索各自领域，完成后结果回到主对话由 Claude 综合。但每个子代理都会消耗自己的 token，且各自返回详细结果可能显著占用上下文，所以并行适合**彼此独立**的调查路径，不适合需要持续共享中间状态的任务。
 
@@ -874,7 +1229,7 @@ Fork 出现在提示符下方的面板中后台运行，完成后结果作为消
 
 嵌套还有几条硬约束：每层有独立的 200K 上下文窗口，密集分叉时 token 消耗可能达到约 7 倍；不能跳过 `tools`、`model`、`maxTurns` 的配置，默认从父级继承；嵌套子代理中不能使用 `EnterPlanMode` 或 `AskUserQuestion`，因为这些工具依赖主线程状态；单独停止父代理而不连带停止其后代也做不到[reference:31]。
 
-### 4.8. 工具权限的精确控制
+### 5.8. 工具权限的精确控制
 
 `tools` 是白名单，省略时继承子代理可用的全部工具。一旦显式列出，**未列出的 Edit、Write、Agent 以及任何 MCP 工具都不可用**。
 
@@ -888,7 +1243,7 @@ MCP 工具支持服务器级模式：`mcp__<server>` 与 `mcp__<server>__*` 等�
 
 嵌套场景还有一个额外要求：父级子代理的 `tools` 白名单中**必须包含 Agent 工具**，否则它无法派生下级。如果想限制它能派生的类型，使用 `Agent(name1, name2)` 形式[reference:37][reference:38]。
 
-### 4.9. 调试与故障排查
+### 5.9. 调试与故障排查
 
 **子代理没有出现在 `/agents` 中**：最常见的原因是文件是直接写入磁盘的，而当前会话没有重新扫描。`/agents` 对话框内的编辑立即生效，磁盘文件则需要重启会话或通过 `/agents` 重新加载。同时确认文件在 `.claude/agents/` 或 `~/.claude/agents/` 下、为合法 Markdown、`name` 与调用名一致。
 
@@ -900,7 +1255,7 @@ MCP 工具支持服务器级模式：`mcp__<server>` 与 `mcp__<server>__*` 等�
 
 **结果没有回到主对话或看起来“卡住”**：子代理结束后只返回摘要。如果期望的是可执行的任务而不是“读一读这些资料”，确认系统提示词写成了明确的动作步骤。始终检查子代理报告——静默失败很难调试，忽略日志是最常见的反模式之一。
 
-### 4.10. 最佳实践
+### 5.10. 最佳实践
 
 **把“会污染主窗口的工作”作为委托信号。** 判断标准不是“任务难不难”，而是“中间过程是否值得留在主对话里”。跑测试、抓文档、处理日志、批量搜索这类输出密集的操作，是子代理最自然的用例[reference:45]。
 
